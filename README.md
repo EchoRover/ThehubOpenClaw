@@ -1,4 +1,4 @@
-fixed
+
 A local AI terminal assistant that suggests shell commands but enforces a safety policy before execution.
 Runs fully offline using Ollama (no API keys, no rate limits).
 

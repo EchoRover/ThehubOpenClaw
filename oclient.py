@@ -1,44 +1,38 @@
 import os
 import requests
 
-OPENCLAW_BASE = os.environ.get("OPENCLAW_BASE", "http://127.0.0.1:18789")
-OPENCLAW_AGENT = os.environ.get("OPENCLAW_AGENT", "main")
+# Ollama runs locally, exposes an OpenAI-compatible API on port 11434.
+# This is the same server OpenClaw labels as "vllm" in models.json.
+OLLAMA_BASE = os.environ.get("OLLAMA_BASE", "http://127.0.0.1:11434")
+OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "qwen2.5:14b")
+
+SYSTEM_PROMPT = """You are a terminal command generation API.
+You must ONLY output valid JSON. No explanations, no markdown, no pleasantries.
+Your response must be EXACTLY this structure:
+{"explanation": "what the command does", "commands": ["cmd1", "cmd2"]}"""
+
 
 def chat(prompt: str) -> str:
     """
-    Calls OpenClaw's OpenAI-compatible Chat Completions endpoint:
-    POST /v1/chat/completions
+    Calls Ollama directly via its OpenAI-compatible /v1/chat/completions endpoint.
+    This bypasses the OpenClaw agent layer which overrides our system prompt.
     """
-    # Read token inside the function so env-var changes are picked up at call time
-    token = os.environ.get("OPENCLAW_TOKEN", "")
-    if not token:
-        raise RuntimeError(
-            "OPENCLAW_TOKEN is not set. "
-            "Export the variable before starting Streamlit, e.g.:\n"
-            "  $env:OPENCLAW_TOKEN = 'your-token'   (PowerShell)\n"
-            "  set OPENCLAW_TOKEN=your-token         (CMD)"
-        )
-
-    url = f"{OPENCLAW_BASE}/v1/chat/completions"
-    headers = {
-        "Authorization": f"Bearer {token}",
-        "Content-Type": "application/json",
-        "x-openclaw-agent-id": OPENCLAW_AGENT,
-    }
+    url = f"{OLLAMA_BASE}/v1/chat/completions"
     payload = {
-        "model": "openclaw",
-        "messages": [{"role": "user", "content": prompt}],
-        "temperature": 0.2,
+        "model": OLLAMA_MODEL,
+        "messages": [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user",   "content": prompt},
+        ],
+        "temperature": 0.1,
         "stream": False,
     }
-    r = requests.post(url, headers=headers, json=payload, timeout=120)
+
+    r = requests.post(url, json=payload, timeout=120)
     r.raise_for_status()
     data = r.json()
 
-    # Safely extract the reply content
     try:
         return data["choices"][0]["message"]["content"]
     except (KeyError, IndexError, TypeError) as exc:
-        raise RuntimeError(
-            f"Unexpected response structure from OpenClaw: {data}"
-        ) from exc
+        raise RuntimeError(f"Unexpected response from Ollama: {data}") from exc
